@@ -1,0 +1,310 @@
+'use strict';
+/* Calculadora com cofre cifrado. 100% offline: nenhuma requisição de rede é feita
+   pelo app (CSP connect-src 'none'). Conteúdo cifrado com AES-256-GCM; chave derivada
+   da frase-senha com PBKDF2-SHA256 (310 mil iterações). A chave nunca é salva. */
+
+const ITER = 310000;
+const PAGE = 15000;
+const te = new TextEncoder(), td = new TextDecoder();
+const $ = id => document.getElementById(id);
+
+/* ---------- utilidades ---------- */
+function b64d(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
+// Normaliza a frase: ignora maiúsculas, espaços extras e pontuação (o ditado costuma inserir vírgulas e ponto).
+function norm(p){return String(p).normalize('NFKC').toLowerCase().replace(/\p{P}+/gu,' ').replace(/\s+/g,' ').trim();}
+function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+/* ---------- criptografia ---------- */
+async function derive(pass, salt, iter){
+  const base = await crypto.subtle.importKey('raw', te.encode(norm(pass)), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations:iter, hash:'SHA-256'},
+    base, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+async function sealWith(key, salt, iter, kind, obj){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt(
+    {name:'AES-GCM', iv, additionalData:te.encode(kind)}, key, te.encode(JSON.stringify(obj))));
+  return {v:1, salt, iter, iv, ct};
+}
+async function seal(pass, kind, obj){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await derive(pass, salt, ITER);
+  return {key, rec: await sealWith(key, salt, ITER, kind, obj)};
+}
+async function unseal(rec, pass, kind){
+  try{
+    const key = await derive(pass, rec.salt, rec.iter);
+    const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv:rec.iv, additionalData:te.encode(kind)}, key, rec.ct);
+    return {kind, key, rec, data: JSON.parse(td.decode(pt))};
+  }catch(e){ return null; }
+}
+
+/* ---------- armazenamento local (IndexedDB) ---------- */
+let dbp;
+function idb(){
+  return dbp ||= new Promise((res,rej)=>{
+    const r = indexedDB.open('calc', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function tx(mode, fn){
+  const db = await idb();
+  return new Promise((res,rej)=>{
+    const t = db.transaction('kv', mode), s = t.objectStore('kv'), r = fn(s);
+    t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error);
+  });
+}
+const dbGet = k => tx('readonly', s => s.get(k));
+const dbPut = (k,v) => tx('readwrite', s => s.put(v,k));
+const dbDel = k => tx('readwrite', s => s.delete(k));
+async function dbWipe(){
+  if(dbp){ (await dbp).close(); dbp = null; }
+  await new Promise(r=>{const q=indexedDB.deleteDatabase('calc'); q.onsuccess=q.onerror=q.onblocked=()=>r();});
+}
+
+/* ---------- sessão ---------- */
+let S = null;          // {kind, key, rec, data}
+let pages = [], pi = 0, term = '';
+
+function show(id){
+  for(const x of ['calc','reader','setup','notes']) $(x).hidden = (x !== id);
+  window.scrollTo(0,0);
+}
+function lock(){
+  S = null; pages = []; term = '';
+  $('text').textContent=''; $('results').textContent=''; $('book').textContent='';
+  $('noteTx').value=''; $('q').value=''; $('msg').textContent='';
+  for(const id of ['s1','s2','s3','np1','np2','dp','paste','memIn']) $(id).value='';
+  $('mem').hidden = true; $('cfg').open = false;
+  calcReset(); show('calc');
+}
+
+async function unlock(pass){
+  if(!norm(pass)) return false;
+  const [vault, decoy, cfg] = await Promise.all([dbGet('vault'), dbGet('decoy'), dbGet('cfg')]);
+  const tries = [];
+  if(vault) tries.push(unseal(vault, pass, 'vault'));
+  if(decoy) tries.push(unseal(decoy, pass, 'decoy'));
+  if(!(cfg && cfg.sampleOff) && window.SAMPLE){
+    const s = window.SAMPLE;
+    tries.push(unseal({salt:b64d(s.salt), iter:s.iter, iv:b64d(s.iv), ct:b64d(s.ct)}, pass, 'sample'));
+  }
+  const hit = (await Promise.all(tries)).find(Boolean);
+  if(hit){ enter(hit); return true; }
+  if(!vault && norm(pass) === '0000'){ setupBooks = []; show('setup'); return true; }
+  return false;   // falha silenciosa: continua sendo só uma calculadora
+}
+
+function enter(h){
+  S = h;
+  if(h.kind === 'decoy'){ $('noteTx').value = h.data.text || ''; show('notes'); return; }
+  $('banner').hidden = h.kind !== 'sample';
+  $('cfg').hidden = h.kind === 'sample';
+  fillBooks(0); show('reader');
+}
+async function saveVault(){
+  S.rec = await sealWith(S.key, S.rec.salt, S.rec.iter, 'vault', S.data);
+  await dbPut('vault', S.rec);
+}
+function say(t){ $('msg').textContent = t; setTimeout(()=>{ if($('msg').textContent===t) $('msg').textContent=''; }, 4000); }
+
+/* ---------- leitor ---------- */
+function fillBooks(sel){
+  const b = $('book'); b.textContent='';
+  S.data.books.forEach((bk,i)=>{
+    const o=document.createElement('option'); o.value=i;
+    o.textContent = bk.t + (bk.l ? ` [${bk.l}]` : ''); b.appendChild(o);
+  });
+  if(!S.data.books.length){ $('text').textContent='(vazio — use Ajustes para importar textos)'; $('pg').textContent=''; return; }
+  b.value = Math.min(sel, S.data.books.length-1); openBook();
+}
+function paginate(x){
+  const out=[]; let i=0;
+  while(i < x.length){
+    let end = Math.min(i+PAGE, x.length);
+    if(end < x.length){ const nl = x.lastIndexOf('\n', end); if(nl > i+PAGE/2) end = nl+1; }
+    out.push(x.slice(i,end)); i = end;
+  }
+  return out.length ? out : [''];
+}
+function openBook(){
+  const bk = S.data.books[+$('book').value]; if(!bk) return;
+  pages = paginate(bk.x); term=''; $('q').value=''; $('results').textContent='';
+  render(0);
+}
+function render(n){
+  pi = Math.max(0, Math.min(n, pages.length-1));
+  let h = esc(pages[pi]);
+  if(term){
+    const re = new RegExp(esc(term).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'gi');
+    h = h.replace(re, m=>`<mark>${m}</mark>`);
+  }
+  $('text').innerHTML = h;   // conteúdo já escapado
+  $('pg').textContent = `${pi+1} / ${pages.length}`;
+  const m = $('text').querySelector('mark');
+  if(m) m.scrollIntoView({block:'center'}); else window.scrollTo(0,0);
+}
+function search(){
+  const q = $('q').value.trim(); const r = $('results'); r.textContent='';
+  term = q.length >= 2 ? q : '';
+  if(!term){ render(pi); return; }
+  const ql = term.toLowerCase(); let n=0;
+  for(let p=0; p<pages.length && n<60; p++){
+    const low = pages[p].toLowerCase(); let i = low.indexOf(ql);
+    while(i !== -1 && n < 60){
+      const d=document.createElement('div');
+      d.textContent = `p.${p+1}: …${pages[p].slice(Math.max(0,i-40), i+ql.length+40).replace(/\s+/g,' ')}…`;
+      d.addEventListener('click', ()=>render(p));
+      r.appendChild(d); n++; i = low.indexOf(ql, i+ql.length);
+    }
+  }
+  if(!n) r.textContent = 'Nada encontrado.';
+}
+
+/* ---------- ações do leitor ---------- */
+$('book').addEventListener('change', openBook);
+$('prev').addEventListener('click', ()=>render(pi-1));
+$('next').addEventListener('click', ()=>render(pi+1));
+$('q').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); search(); $('q').blur(); }});
+$('close').addEventListener('click', lock);
+$('mkVault').addEventListener('click', ()=>{ setupBooks = S.data.books.slice(); show('setup'); });
+
+$('doImport').addEventListener('click', async ()=>{
+  const fs = [...$('files').files].sort((a,b)=>a.name.localeCompare(b.name, undefined, {numeric:true}));
+  if(!fs.length) return say('Escolha arquivos primeiro.');
+  const lang = $('impLang').value.trim(), title = $('impTitle').value.trim();
+  const texts = await Promise.all(fs.map(f=>f.text()));
+  if($('merge').checked){
+    S.data.books.push({t: title || fs[0].name.replace(/\.txt$/i,''), l:lang,
+      x: texts.map((t,i)=>`— ${fs[i].name.replace(/\.txt$/i,'')} —\n${t.trim()}\n`).join('\n')});
+  }else{
+    fs.forEach((f,i)=>S.data.books.push({t:(fs.length===1 && title) || f.name.replace(/\.txt$/i,''), l:lang, x:texts[i]}));
+  }
+  await saveVault(); $('files').value=''; fillBooks(S.data.books.length-1); say('Importado e cifrado.');
+});
+$('doPaste').addEventListener('click', async ()=>{
+  const x = $('paste').value; if(!x.trim()) return;
+  S.data.books.push({t: $('impTitle').value.trim() || 'Texto', l: $('impLang').value.trim(), x});
+  await saveVault(); $('paste').value=''; fillBooks(S.data.books.length-1); say('Adicionado.');
+});
+$('doRename').addEventListener('click', async ()=>{
+  const i=+$('book').value, t=$('renTitle').value.trim(); if(!t || !S.data.books[i]) return;
+  S.data.books[i].t = t; await saveVault(); $('renTitle').value=''; fillBooks(i); say('Renomeado.');
+});
+$('doDelBook').addEventListener('click', async ()=>{
+  const i=+$('book').value; if(!S.data.books[i]) return;
+  if(!confirmTwice('doDelBook')) return say('Toque de novo para confirmar.');
+  S.data.books.splice(i,1); await saveVault(); fillBooks(0); say('Removido.');
+});
+$('doPass').addEventListener('click', async ()=>{
+  const a=$('np1').value, b=$('np2').value;
+  const err = checkPass(a,b); if(err) return say(err);
+  const decoy = await dbGet('decoy');
+  if(decoy && await unseal(decoy, a, 'decoy')) return say('Não pode ser igual à senha de coação.');
+  const {key, rec} = await seal(a, 'vault', S.data);
+  await dbPut('vault', rec); S.key=key; S.rec=rec; $('np1').value=$('np2').value=''; say('Senha trocada.');
+});
+$('doDecoy').addEventListener('click', async ()=>{
+  const p=$('dp').value; if(norm(p).length<4) return say('Frase de coação muito curta.');
+  if(await unseal(S.rec, p, 'vault')) return say('Não pode ser igual à senha principal.');
+  const {rec} = await seal(p, 'decoy', {text:$('dtx').value});
+  await dbPut('decoy', rec); $('dp').value=''; say('Coação salva.');
+});
+$('doWipe').addEventListener('click', async ()=>{
+  if(!confirmTwice('doWipe')) return say('Toque de novo para apagar tudo.');
+  await dbWipe(); await dbPut('cfg', {sampleOff:true}); lock();
+});
+let armed = null;
+function confirmTwice(id){ if(armed===id){ armed=null; return true; } armed=id; setTimeout(()=>{ if(armed===id) armed=null; }, 3000); return false; }
+
+/* ---------- notas falsas ---------- */
+$('noteSave').addEventListener('click', async ()=>{
+  const rec = await sealWith(S.key, S.rec.salt, S.rec.iter, 'decoy', {text:$('noteTx').value});
+  await dbPut('decoy', rec); S.rec = rec;
+});
+$('noteClose').addEventListener('click', lock);
+
+/* ---------- configuração inicial ---------- */
+let setupBooks = [];
+function checkPass(a,b){
+  const n = norm(a);
+  if(n !== norm(b)) return 'As frases não conferem.';
+  if(/^\d+$/.test(n) ? n.length < 10 : n.length < 12) return 'Muito curta: use 12+ caracteres, ou 10+ dígitos (ideal 12+).';
+  if(window.SAMPLE && n === window.SAMPLE.hintCode) return 'Não use o código de teste.';
+  return '';
+}
+$('doSetup').addEventListener('click', async ()=>{
+  const err = checkPass($('s1').value, $('s2').value); if(err){ $('smsg').textContent = err; return; }
+  const dp = $('s3').value;
+  if(dp && norm(dp) === norm($('s1').value)){ $('smsg').textContent='A coação deve ser diferente.'; return; }
+  $('smsg').textContent = 'Cifrando…';
+  const data = {books: setupBooks};
+  const {key, rec} = await seal($('s1').value, 'vault', data);
+  await dbPut('vault', rec);
+  if(dp && norm(dp).length >= 4){ const d = await seal(dp, 'decoy', {text:$('dtx').value}); await dbPut('decoy', d.rec); }
+  await dbPut('cfg', {sampleOff:true});        // desativa o exemplo depois que o cofre existe
+  try{ await navigator.storage?.persist?.(); }catch(e){}
+  $('smsg').textContent=''; enter({kind:'vault', key, rec, data});
+});
+$('cancelSetup').addEventListener('click', lock);
+
+/* ---------- calculadora ---------- */
+let cur='0', prev=null, op=null, fresh=false;
+function calcReset(){ cur='0'; prev=null; op=null; fresh=false; draw(); }
+function fmt(n){ if(!isFinite(n)) return 'Erro'; return String(Number(n.toPrecision(12))); }
+function draw(){
+  const d=$('display'), t = cur.replace('.', ',');
+  d.textContent = t; d.className = t.length>15?'s3':t.length>11?'s2':t.length>8?'s1':'';
+}
+function compute(){
+  const a=prev, b=parseFloat(cur); let r=b;
+  if(op==='+') r=a+b; else if(op==='-') r=a-b; else if(op==='*') r=a*b; else if(op==='/') r=a/b;
+  cur=fmt(r); op=null; prev=null; fresh=true;
+}
+function press(k){
+  if(cur==='Erro' && k!=='AC') cur='0';
+  if(/^\d$/.test(k)){ cur = (fresh||cur==='0') ? k : (cur.length<24 ? cur+k : cur); fresh=false; }
+  else if(k==='.'){ if(fresh){cur='0.';fresh=false;} else if(!cur.includes('.')) cur+='.'; }
+  else if(k==='AC') calcReset();
+  else if(k==='neg') cur = cur.startsWith('-') ? cur.slice(1) : (cur==='0'?cur:'-'+cur);
+  else if(k==='%') cur = fmt(parseFloat(cur)/100);
+  else if('+-*/'.includes(k)){ if(op && !fresh) compute(); prev=parseFloat(cur); op=k; fresh=true; }
+  else if(k==='='){ if(op) compute(); }
+  draw();
+}
+// Segurar "=" ~0,8 s tenta abrir com o número digitado. Segurar "AC" abre o campo de frase.
+let timer=null, longFired=false;
+for(const btn of document.querySelectorAll('#keys button')){
+  const k = btn.dataset.k;
+  btn.addEventListener('contextmenu', e=>e.preventDefault());
+  btn.addEventListener('pointerdown', e=>{
+    e.preventDefault(); longFired=false; clearTimeout(timer);
+    if(k==='=' || k==='AC') timer = setTimeout(async ()=>{
+      longFired = true;
+      if(k==='='){ const code = cur; if(op===null && await unlock(code)) return; press('='); }
+      else { $('mem').hidden=false; $('memIn').value=''; }
+    }, 800);
+  });
+  // No iOS o teclado só abre a partir de um gesto do usuário, por isso o foco vai no "soltar".
+  btn.addEventListener('pointerup', e=>{
+    e.preventDefault(); clearTimeout(timer);
+    if(!longFired) press(k); else if(k==='AC') $('memIn').focus();
+  });
+  btn.addEventListener('pointercancel', ()=>clearTimeout(timer));
+  btn.addEventListener('pointerleave', ()=>clearTimeout(timer));
+}
+$('memIn').addEventListener('keydown', async e=>{
+  if(e.key !== 'Enter') return;
+  e.preventDefault(); const v = $('memIn').value; $('memIn').value=''; $('memIn').blur(); $('mem').hidden=true;
+  await unlock(v);
+});
+$('memIn').addEventListener('blur', ()=>setTimeout(()=>{ $('mem').hidden=true; $('memIn').value=''; }, 150));
+
+/* ---------- trava automática ---------- */
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) lock(); });
+window.addEventListener('pagehide', lock);
+
+/* ---------- offline ---------- */
+if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+draw();

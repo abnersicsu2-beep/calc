@@ -1,0 +1,40 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,system-ui,"Helvetica Neue",sans-serif}
+[hidden]{display:none!important}
+
+#calc{height:100%;display:flex;flex-direction:column;justify-content:flex-end;
+  padding:env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 16px);
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#display{font-size:80px;font-weight:300;text-align:right;padding:0 8px 12px;white-space:nowrap;overflow:hidden}
+#display.s1{font-size:60px}#display.s2{font-size:44px}#display.s3{font-size:32px}
+#keys{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+#keys button{aspect-ratio:1;border:0;border-radius:50%;font-size:34px;background:#333;color:#fff;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+#keys button:active{filter:brightness(1.4)}
+#keys .fn{background:#a5a5a5;color:#000;font-size:28px}
+#keys .op{background:#ff9f0a;font-size:38px}
+#keys .zero{grid-column:span 2;aspect-ratio:auto;border-radius:48px;text-align:left;padding-left:30px}
+
+#mem{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:16px;right:16px}
+#mem input{width:100%;background:#111;color:#bbb;border:1px solid #222;border-radius:10px;padding:10px;font-size:17px}
+
+.panel{min-height:100%;padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px);background:#111;color:#eee}
+.panel header{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.panel input,.panel select,.panel textarea{width:100%;font-size:16px;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #333;background:#1c1c1e;color:#eee}
+.panel header select{flex:1;margin:0}
+.panel button{font-size:16px;padding:10px 14px;margin:4px 0;border-radius:8px;border:0;background:#2c2c2e;color:#fff}
+.panel button.ghost{background:transparent;font-size:22px}
+.panel button.danger{background:#5a1d1d}
+.hint{color:#999;font-size:14px}
+#banner{background:#2a2410;color:#e8d38a;padding:8px;border-radius:8px;font-size:14px}
+#text{white-space:pre-wrap;font-family:Georgia,"Times New Roman",serif;font-size:19px;line-height:1.6;padding:8px 2px}
+#text mark{background:#6b5a00;color:#fff}
+#results div{padding:6px;border-bottom:1px solid #222;font-size:14px;color:#bbb}
+#pager{display:flex;align-items:center;justify-content:center;gap:16px}
+#cfg{margin-top:16px}
+#cfg summary{color:#888;padding:8px 0}
+.box{border-top:1px solid #222;padding:8px 0}
+.box h3{font-size:15px;color:#aaa;margin:6px 0}
+.box label{display:block;font-size:14px;color:#bbb;margin:6px 0}
+.box label input[type=checkbox]{width:auto}
+#msg,#smsg{color:#9fd49f;font-size:14px}

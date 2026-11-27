@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Calculadora">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<title>Calculadora</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Calculadora (fachada funcional) -->
+<main id="calc">
+  <div id="display" aria-live="polite">0</div>
+  <div id="keys">
+    <button data-k="AC" class="fn">AC</button>
+    <button data-k="neg" class="fn">±</button>
+    <button data-k="%" class="fn">%</button>
+    <button data-k="/" class="op">÷</button>
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+    <button data-k="*" class="op">×</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+    <button data-k="-" class="op">−</button>
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+    <button data-k="+" class="op">+</button>
+    <button data-k="0" class="zero">0</button>
+    <button data-k=".">,</button>
+    <button data-k="=" class="op">=</button>
+  </div>
+</main>
+
+<!-- Campo de frase (abre segurando AC) -->
+<div id="mem" hidden>
+  <input id="memIn" type="text" placeholder="M" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+</div>
+
+<!-- Leitor -->
+<section id="reader" class="panel" hidden>
+  <header>
+    <select id="book"></select>
+    <button id="close" class="ghost" aria-label="Fechar">✕</button>
+  </header>
+  <div id="banner" hidden>
+    Exemplo de teste. <button id="mkVault">Criar meu cofre</button>
+  </div>
+  <input id="q" type="search" placeholder="Buscar no texto…" autocomplete="off" autocorrect="off" spellcheck="false">
+  <div id="results"></div>
+  <article id="text"></article>
+  <nav id="pager">
+    <button id="prev">‹</button><span id="pg"></span><button id="next">›</button>
+  </nav>
+
+  <details id="cfg">
+    <summary>Ajustes</summary>
+    <div class="box">
+      <h3>Adicionar texto</h3>
+      <label>Arquivos .txt (do app Arquivos)
+        <input id="files" type="file" accept=".txt,text/plain" multiple></label>
+      <label><input id="merge" type="checkbox"> Juntar os arquivos num único livro</label>
+      <input id="impTitle" placeholder="Título (opcional)">
+      <input id="impLang" placeholder="Idioma, ex.: pt, en, es (opcional)">
+      <button id="doImport">Importar arquivos</button>
+      <textarea id="paste" rows="4" placeholder="…ou cole um texto aqui"></textarea>
+      <button id="doPaste">Adicionar texto colado</button>
+    </div>
+    <div class="box">
+      <h3>Livro atual</h3>
+      <input id="renTitle" placeholder="Novo título">
+      <button id="doRename">Renomear</button>
+      <button id="doDelBook" class="danger">Remover este livro</button>
+    </div>
+    <div class="box">
+      <h3>Senha</h3>
+      <input id="np1" type="text" placeholder="Nova frase-senha" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input id="np2" type="text" placeholder="Repita" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="doPass">Trocar senha</button>
+    </div>
+    <div class="box">
+      <h3>Senha de coação (abre notas falsas)</h3>
+      <input id="dp" type="text" placeholder="Frase de coação" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <textarea id="dtx" rows="3">Lista de compras:
+- arroz
+- feijão
+- café</textarea>
+      <button id="doDecoy">Salvar coação</button>
+    </div>
+    <div class="box">
+      <h3>Apagar tudo</h3>
+      <button id="doWipe" class="danger">Apagar cofre deste aparelho</button>
+    </div>
+  </details>
+  <p id="msg"></p>
+</section>
+
+<!-- Configuração inicial -->
+<section id="setup" class="panel" hidden>
+  <h2>Criar cofre</h2>
+  <p class="hint">A frase-senha pode estar em qualquer idioma e também pode ser só números (para abrir pelo "="). Maiúsculas, espaços extras e o ponto final são ignorados. Use pelo menos 4 palavras, ou 12 dígitos ou mais.</p>
+  <input id="s1" type="text" placeholder="Frase-senha" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <input id="s2" type="text" placeholder="Repita a frase-senha" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <input id="s3" type="text" placeholder="Frase de coação (opcional)" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="doSetup">Criar</button>
+  <button id="cancelSetup" class="ghost">Cancelar</button>
+  <p id="smsg"></p>
+</section>
+
+<!-- Notas falsas (senha de coação) -->
+<section id="notes" class="panel" hidden>
+  <header><strong>Notas</strong><button id="noteClose" class="ghost">✕</button></header>
+  <textarea id="noteTx" rows="16"></textarea>
+  <button id="noteSave">Salvar</button>
+</section>
+
+<script src="sample.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
