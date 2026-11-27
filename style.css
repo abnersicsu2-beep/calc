@@ -40,3 +40,8 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-sys
 #msg,#smsg{color:#9fd49f;font-size:14px}
 #pager select{width:auto;margin:0}
 #text mark.v{background:#3d5a2a}
+.row{display:flex;gap:6px;align-items:center}
+.row input{flex:1}
+.row button{white-space:nowrap;background:#0a84ff}
+#msg{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);text-align:center;background:#1f3a1f;border-radius:10px;padding:0;margin:0;z-index:9}
+#msg:not(:empty){padding:10px}

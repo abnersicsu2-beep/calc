@@ -176,7 +176,7 @@ function search(){
     }
   }
   if(!n) r.textContent = 'Nada encontrado.';
-  else if(n>=80) r.appendChild(Object.assign(document.createElement('div'),{textContent:'(mostrando os 80 primeiros)'}));
+  else say(n + (n>=80?'+':'') + ' resultado(s) — toque num deles para abrir.');
 }
 
 /* ---------- Ir para referência: "Jo 3:16", "joão 3 16", "1co 13" ---------- */
@@ -190,6 +190,7 @@ hc:'habacuque',sf:'sofonias',ag:'ageu',zc:'zacarias',ml:'malaquias',mt:'mateus',
 '2ts':'2tessalonicenses','1tm':'1timoteo','2tm':'2timoteo',tt:'tito',fm:'filemom',hb:'hebreus',tg:'tiago','1pe':'1pedro',
 '2pe':'2pedro','1jo':'1joao','2jo':'2joao','3jo':'3joao',jd:'judas',ap:'apocalipse'};
 function goRef(q){
+  if(!q || !q.trim()) return;
   const m = /^\s*(.+?)\s*(\d+)(?:\s*[:.,\s]\s*(\d+))?\s*$/.exec(q);
   if(!m) return say('Use o formato: Jo 3:16');
   let want = fold(m[1]); want = /^j[óò]$/i.test(m[1].trim()) ? 'jo' : (ABBR[want] || want);   // "Jó" com acento = livro de Jó
@@ -237,11 +238,20 @@ function parseVPL(txt, lang, prefix){
 
 /* ---------- ações do leitor ---------- */
 $('book').addEventListener('change', ()=>openBook(0));
-$('ref').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); goRef($('ref').value); }});
+// O iPhone nem sempre envia "Enter" ao campo; por isso há botão, tecla e evento 'change'.
+function onSubmit(id, fn){
+  const el = $(id);
+  el.addEventListener('keydown', e=>{ if(e.key==='Enter' || e.keyCode===13){ e.preventDefault(); fn(); el.blur(); }});
+  el.addEventListener('change', ()=>{ if(el.value.trim()) fn(); });
+}
+onSubmit('ref', ()=>{ if($('ref').value.trim()) goRef($('ref').value); });
+onSubmit('q', search);
+$('goRef').addEventListener('click', ()=>goRef($('ref').value));
+$('goQ').addEventListener('click', search);
 $('pg').addEventListener('change', ()=>render(+$('pg').value));
 $('prev').addEventListener('click', ()=>render(pi-1));
 $('next').addEventListener('click', ()=>render(pi+1));
-$('q').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); search(); $('q').blur(); }});
+
 $('close').addEventListener('click', lock);
 $('mkVault').addEventListener('click', ()=>{ setupBooks = S.data.books.slice(); show('setup'); });
 
