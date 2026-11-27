@@ -101,6 +101,7 @@ function enter(h){
   if(h.kind === 'decoy'){ $('noteTx').value = h.data.text || ''; show('notes'); return; }
   $('banner').hidden = h.kind !== 'sample';
   $('cfg').hidden = h.kind === 'sample';
+  if(h.kind === 'vault' && fixNames(h.data)) saveVault();
   fillBooks(0); show('reader');
 }
 async function saveVault(){
@@ -214,7 +215,23 @@ EZK:'Ezequiel',DAN:'Daniel',HOS:'Oseias',JOL:'Joel',AMO:'Amós',OBA:'Obadias',JO
 ZEP:'Sofonias',HAG:'Ageu',ZEC:'Zacarias',MAL:'Malaquias',MAT:'Mateus',MRK:'Marcos',LUK:'Lucas',JHN:'João',ACT:'Atos',ROM:'Romanos',
 '1CO':'1 Coríntios','2CO':'2 Coríntios',GAL:'Gálatas',EPH:'Efésios',PHP:'Filipenses',COL:'Colossenses','1TH':'1 Tessalonicenses',
 '2TH':'2 Tessalonicenses','1TI':'1 Timóteo','2TI':'2 Timóteo',TIT:'Tito',PHM:'Filemom',HEB:'Hebreus',JAS:'Tiago','1PE':'1 Pedro',
-'2PE':'2 Pedro','1JN':'1 João','2JN':'2 João','3JN':'3 João',JUD:'Judas',REV:'Apocalipse'};
+'2PE':'2 Pedro','1JN':'1 João','2JN':'2 João','3JN':'3 João',JUD:'Judas',REV:'Apocalipse',
+// abreviações do BibleWorks, usadas no arquivo _vpl.txt do eBible
+SOL:'Cânticos',EZE:'Ezequiel',JOE:'Joel',NAH:'Naum',MAR:'Marcos',JOH:'João',PHI:'Filipenses',JAM:'Tiago',
+'1JO':'1 João','2JO':'2 João','3JO':'3 João'};
+// Corrige livros importados antes com o código no lugar do nome (ex.: "BLIVRE · JOH").
+function fixNames(data){
+  let changed = false;
+  for(const b of data.books){
+    const parts = b.t.split(' · '), code = parts[parts.length-1];
+    if(/^[1-4A-Z]{3}$/.test(code) && BOOKS[code]){
+      parts[parts.length-1] = BOOKS[code]; b.t = parts.join(' · ');
+      b.x = b.x.split('\f').map(c=>c.startsWith(code+' ') ? BOOKS[code]+c.slice(code.length) : c).join('\f');
+      changed = true;
+    }
+  }
+  return changed;
+}
 const VPL = /^([1-4A-Z]{3}) (\d+):(\d+)\s?(.*)$/;
 function isVPL(txt){
   const ls = txt.replace(/^﻿/,'').split(/\r?\n/).filter(l=>l.trim()).slice(0,20);
