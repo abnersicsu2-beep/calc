@@ -75,7 +75,7 @@ function lock(){
   S = null; pages = []; term = ''; pageCache.clear();
   $('text').textContent=''; $('results').textContent=''; $('book').textContent='';
   $('noteTx').value=''; $('q').value=''; $('msg').textContent='';
-  for(const id of ['s1','s2','s3','np1','np2','dp','paste','memIn']) $(id).value='';
+  for(const id of ['s1','s2','s3','np1','np2','dp','paste','memIn','ref']) $(id).value='';
   $('mem').hidden = true; $('cfg').open = false;
   calcReset(); show('calc');
 }
@@ -144,16 +144,17 @@ function openBook(p=0){
   pages.forEach((_,k)=>{ const o=document.createElement('option'); o.value=k; o.textContent=(chap?'Cap. ':'p. ')+(k+1)+' / '+pages.length; sel.appendChild(o); });
   render(p);
 }
-function render(n){
+function render(n, verse){
   pi = Math.max(0, Math.min(n, pages.length-1));
   let h = esc(pages[pi]);
+  if(verse) h = h.replace(new RegExp('^('+verse+' .*)$','m'), '<mark class="v">$1</mark>');
   if(term){
     const re = new RegExp(esc(term).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'gi');
     h = h.replace(re, m=>`<mark>${m}</mark>`);
   }
   $('text').innerHTML = h;   // conteúdo já escapado
   $('pg').value = pi;
-  const m = $('text').querySelector('mark');
+  const m = $('text').querySelector('mark.v') || $('text').querySelector('mark');
   if(m) m.scrollIntoView({block:'center'}); else window.scrollTo(0,0);
 }
 // Busca em todos os livros do cofre.
@@ -176,6 +177,32 @@ function search(){
   }
   if(!n) r.textContent = 'Nada encontrado.';
   else if(n>=80) r.appendChild(Object.assign(document.createElement('div'),{textContent:'(mostrando os 80 primeiros)'}));
+}
+
+/* ---------- Ir para referência: "Jo 3:16", "joão 3 16", "1co 13" ---------- */
+const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,'');
+const ABBR = {gn:'genesis',ex:'exodo',lv:'levitico',nm:'numeros',dt:'deuteronomio',js:'josue',jz:'juizes',rt:'rute',
+'1sm':'1samuel','2sm':'2samuel','1rs':'1reis','2rs':'2reis','1cr':'1cronicas','2cr':'2cronicas',ed:'esdras',ne:'neemias',
+et:'ester',jo:'joao',job:'jo',sl:'salmos',pv:'proverbios',ec:'eclesiastes',ct:'canticos',is:'isaias',jr:'jeremias',
+lm:'lamentacoes',ez:'ezequiel',dn:'daniel',os:'oseias',jl:'joel',am:'amos',ob:'obadias',jn:'jonas',mq:'miqueias',na:'naum',
+hc:'habacuque',sf:'sofonias',ag:'ageu',zc:'zacarias',ml:'malaquias',mt:'mateus',mc:'marcos',lc:'lucas',at:'atos',rm:'romanos',
+'1co':'1corintios','2co':'2corintios',gl:'galatas',ef:'efesios',fp:'filipenses',cl:'colossenses','1ts':'1tessalonicenses',
+'2ts':'2tessalonicenses','1tm':'1timoteo','2tm':'2timoteo',tt:'tito',fm:'filemom',hb:'hebreus',tg:'tiago','1pe':'1pedro',
+'2pe':'2pedro','1jo':'1joao','2jo':'2joao','3jo':'3joao',jd:'judas',ap:'apocalipse'};
+function goRef(q){
+  const m = /^\s*(.+?)\s*(\d+)(?:\s*[:.,\s]\s*(\d+))?\s*$/.exec(q);
+  if(!m) return say('Use o formato: Jo 3:16');
+  let want = fold(m[1]); want = /^j[óò]$/i.test(m[1].trim()) ? 'jo' : (ABBR[want] || want);   // "Jó" com acento = livro de Jó
+  const cur = S.data.books[+$('book').value], pre = cur && cur.t.includes(' · ') ? cur.t.split(' · ')[0] : null;
+  const names = S.data.books.map(b=>fold(b.t.includes(' · ') ? b.t.split(' · ').slice(1).join(' · ') : b.t));
+  const pick = arr => arr.find(i=>pre && S.data.books[i].t.startsWith(pre+' · ')) ?? arr[0];
+  const idx = names.map((_,i)=>i);
+  let i = pick(idx.filter(k=>names[k]===want));
+  if(i === undefined) i = pick(idx.filter(k=>names[k].startsWith(want)));
+  if(i === undefined) return say('Livro não encontrado.');
+  $('book').value = i; pages = pagesOf(i); term=''; $('results').textContent='';
+  openBook(+m[2]-1); if(m[3]) render(+m[2]-1, +m[3]);
+  $('ref').value=''; $('ref').blur();
 }
 
 /* ---------- Bíblias completas no formato VPL do eBible.org ("GEN 1:1 texto") ---------- */
@@ -210,6 +237,7 @@ function parseVPL(txt, lang, prefix){
 
 /* ---------- ações do leitor ---------- */
 $('book').addEventListener('change', ()=>openBook(0));
+$('ref').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); goRef($('ref').value); }});
 $('pg').addEventListener('change', ()=>render(+$('pg').value));
 $('prev').addEventListener('click', ()=>render(pi-1));
 $('next').addEventListener('click', ()=>render(pi+1));
@@ -359,5 +387,10 @@ document.addEventListener('visibilitychange', ()=>{ if(document.hidden) lock(); 
 window.addEventListener('pagehide', lock);
 
 /* ---------- offline ---------- */
-if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('./sw.js').then(r=>r.update()).catch(()=>{});
+  // Quando chega uma versão nova, recarrega na hora (só se o cofre estiver fechado).
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', ()=>{ if(!reloaded && !S){ reloaded = true; location.reload(); } });
+}
 draw();

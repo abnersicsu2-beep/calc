@@ -39,3 +39,4 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-sys
 .box label input[type=checkbox]{width:auto}
 #msg,#smsg{color:#9fd49f;font-size:14px}
 #pager select{width:auto;margin:0}
+#text mark.v{background:#3d5a2a}
