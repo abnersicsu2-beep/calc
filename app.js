@@ -73,7 +73,7 @@ function show(id){
 }
 function lock(){
   S = null; pages = []; term = ''; pageCache.clear();
-  $('text').textContent=''; $('results').textContent=''; $('book').textContent='';
+  $('text').textContent=''; $('results').textContent=''; $('book').textContent=''; $('ver').textContent='';
   $('noteTx').value=''; $('q').value=''; $('msg').textContent='';
   for(const id of ['s1','s2','s3','np1','np2','dp','paste','memIn','ref']) $(id).value='';
   $('mem').hidden = true; $('cfg').open = false;
@@ -112,14 +112,34 @@ function say(t){ $('msg').textContent = t; setTimeout(()=>{ if($('msg').textCont
 
 /* ---------- leitor ---------- */
 // Livros vindos de Bíblias completas têm os capítulos separados por \f (uma página por capítulo).
+// Tradução = parte antes de " · " no título (ex.: "BLIVRE · João"). Livros sem isso ficam em "Outros".
+const verOf = b => b.t.includes(' · ') ? b.t.split(' · ')[0] : '';
+const nameOf = b => b.t.includes(' · ') ? b.t.split(' · ').slice(1).join(' · ') : b.t;
 function fillBooks(sel){
-  const b = $('book'); b.textContent='';
-  S.data.books.forEach((bk,i)=>{
-    const o=document.createElement('option'); o.value=i;
-    o.textContent = bk.t + (bk.l ? ` [${bk.l}]` : ''); b.appendChild(o);
-  });
+  $('book').textContent=''; $('ver').textContent='';
   if(!S.data.books.length){ $('text').textContent='(vazio — use Ajustes para importar textos)'; $('pg').textContent=''; return; }
-  b.value = Math.min(sel, S.data.books.length-1); openBook();
+  const seen = new Map();
+  S.data.books.forEach(b=>{ const v=verOf(b); if(!seen.has(v)) seen.set(v, b.l); });
+  for(const [v,l] of seen){
+    const o=document.createElement('option'); o.value=v;
+    o.textContent = (v || 'Outros') + (l ? ` [${l.toUpperCase()}]` : ''); $('ver').appendChild(o);
+  }
+  selectBook(Math.min(sel, S.data.books.length-1));
+}
+// Mostra no menu só os livros da tradução escolhida e seleciona o livro i.
+function selectBook(i, page=0){
+  const v = verOf(S.data.books[i]); $('ver').value = v;
+  const b = $('book'); b.textContent='';
+  S.data.books.forEach((bk,k)=>{ if(verOf(bk)!==v) return;
+    const o=document.createElement('option'); o.value=k; o.textContent=nameOf(bk); b.appendChild(o); });
+  b.value = i; openBook(page);
+}
+// Troca de tradução mantendo o mesmo livro e capítulo, se existirem.
+function changeVer(){
+  const v = $('ver').value, cur = S.data.books[+$('book').value];
+  const same = S.data.books.findIndex(b=>verOf(b)===v && cur && nameOf(b)===nameOf(cur));
+  const first = S.data.books.findIndex(b=>verOf(b)===v);
+  selectBook(same>=0 ? same : first, same>=0 ? pi : 0);
 }
 function paginate(x){
   if(x.includes('\f')) return x.split('\f');
@@ -171,7 +191,7 @@ function search(){
       while(i !== -1 && n < 80){
         const d=document.createElement('div');
         d.textContent = `${bk.t} ${chap?p+1:'p.'+(p+1)}: …${ps[p].slice(Math.max(0,i-40), i+ql.length+40).replace(/\s+/g,' ')}…`;
-        d.addEventListener('click', ()=>{ $('book').value=b; openBook(p); });
+        d.addEventListener('click', ()=>selectBook(b, p));
         r.appendChild(d); n++; i = low.indexOf(ql, i+ql.length);
       }
     }
@@ -202,8 +222,8 @@ function goRef(q){
   let i = pick(idx.filter(k=>names[k]===want));
   if(i === undefined) i = pick(idx.filter(k=>names[k].startsWith(want)));
   if(i === undefined) return say('Livro não encontrado.');
-  $('book').value = i; pages = pagesOf(i); term=''; $('results').textContent='';
-  openBook(+m[2]-1); if(m[3]) render(+m[2]-1, +m[3]);
+  term=''; $('results').textContent='';
+  selectBook(i, +m[2]-1); if(m[3]) render(+m[2]-1, +m[3]);
   $('ref').value=''; $('ref').blur();
 }
 
@@ -255,6 +275,7 @@ function parseVPL(txt, lang, prefix){
 
 /* ---------- ações do leitor ---------- */
 $('book').addEventListener('change', ()=>openBook(0));
+$('ver').addEventListener('change', changeVer);
 // O iPhone nem sempre envia "Enter" ao campo; por isso há botão, tecla e evento 'change'.
 function onSubmit(id, fn){
   const el = $(id);
@@ -298,7 +319,7 @@ $('doPaste').addEventListener('click', async ()=>{
 });
 $('doRename').addEventListener('click', async ()=>{
   const i=+$('book').value, t=$('renTitle').value.trim(); if(!t || !S.data.books[i]) return;
-  S.data.books[i].t = t; await saveVault(); $('renTitle').value=''; fillBooks(i); say('Renomeado.');
+  const v = verOf(S.data.books[i]); S.data.books[i].t = v ? v+' · '+t : t; await saveVault(); $('renTitle').value=''; fillBooks(i); say('Renomeado.');
 });
 $('doDelBook').addEventListener('click', async ()=>{
   const i=+$('book').value; if(!S.data.books[i]) return;
