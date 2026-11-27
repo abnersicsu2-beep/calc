@@ -1,5 +1,5 @@
 // Guarda todos os arquivos no aparelho na primeira visita; depois tudo vem do cache.
-const C = 'calc-v1';
+const C = 'calc-v2';
 const FILES = ['./','./index.html','./style.css','./app.js','./sample.js','./manifest.webmanifest','./icon-180.png','./icon-512.png'];
 
 self.addEventListener('install', e=>{

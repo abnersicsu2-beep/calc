@@ -15,10 +15,16 @@
 
 Maiúsculas, acentos combinados, espaços extras e pontuação (vírgulas e pontos que o ditado insere) são ignorados.
 
-## Teste rápido
-1. Código de teste: **2468013579**, depois segure "=". Abre o Salmo 23 em inglês, espanhol, francês e alemão.
-2. Toque em **"Criar meu cofre"** e defina sua frase. A partir daí, o código de teste deixa de funcionar.
-3. Para adicionar mais livros, vá em **Ajustes → Importar** e escolha arquivos .txt no app Arquivos. Traduções de domínio público estão disponíveis em eBible.org. Para juntar vários capítulos num único livro, marque "Juntar".
+## Primeiro uso
+1. Com o cofre ainda vazio, digite **1234** e segure "=" para abrir a tela "Criar cofre". Depois que o cofre existe, esse código deixa de funcionar.
+2. Defina a frase-senha e, se quiser, uma frase de coação.
+
+## Colocar a Bíblia
+1. No Safari, abra ebible.org e busque **Bíblia Livre** (porbr2018). Em "Show formats for developers", baixe o arquivo **porbr2018_vpl.zip**.
+2. No app Arquivos, toque no zip para extrair e mantenha o arquivo **porbr2018_vpl.txt**.
+3. No cofre, vá em **Ajustes → Importar** e escolha esse .txt (título sugerido: BLIVRE). Os 66 livros entram separados, com navegação por capítulo e busca na Bíblia inteira.
+4. Outros idiomas funcionam do mesmo jeito: basta baixar o arquivo `_vpl.zip` da tradução no eBible.org.
+5. Depois, apague do app Arquivos o zip, a pasta extraída e o .txt.
 
 ## Instalar no iPhone (só a 1ª vez precisa de internet)
 O iOS só deixa um app web funcionar offline se ele for aberto uma vez por HTTPS.
@@ -30,8 +36,8 @@ O iOS só deixa um app web funcionar offline se ele for aberto uma vez por HTTPS
 4. Ative o **Modo Avião** e teste. Deve funcionar normalmente.
 5. **Recomendado:** apague o site ou o repositório. O app continua funcionando pelo cache, e ninguém consegue enviar uma "atualização" para ele.
 
-## Antes do uso real
-- Troque todo o conteúdo de `sample.js` por `window.SAMPLE=null;`. Assim, o exemplo e o código de teste deixam de existir.
+## Segurança
+- Esta versão já vem sem o exemplo de teste.
 - Use uma frase longa (4+ palavras) ou um código de 12+ dígitos.
 
 ## Limites honestos

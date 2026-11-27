@@ -72,7 +72,7 @@ function show(id){
   window.scrollTo(0,0);
 }
 function lock(){
-  S = null; pages = []; term = '';
+  S = null; pages = []; term = ''; pageCache.clear();
   $('text').textContent=''; $('results').textContent=''; $('book').textContent='';
   $('noteTx').value=''; $('q').value=''; $('msg').textContent='';
   for(const id of ['s1','s2','s3','np1','np2','dp','paste','memIn']) $(id).value='';
@@ -92,7 +92,7 @@ async function unlock(pass){
   }
   const hit = (await Promise.all(tries)).find(Boolean);
   if(hit){ enter(hit); return true; }
-  if(!vault && norm(pass) === '0000'){ setupBooks = []; show('setup'); return true; }
+  if(!vault && norm(pass) === '1234'){ setupBooks = []; show('setup'); return true; }
   return false;   // falha silenciosa: continua sendo só uma calculadora
 }
 
@@ -110,6 +110,7 @@ async function saveVault(){
 function say(t){ $('msg').textContent = t; setTimeout(()=>{ if($('msg').textContent===t) $('msg').textContent=''; }, 4000); }
 
 /* ---------- leitor ---------- */
+// Livros vindos de Bíblias completas têm os capítulos separados por \f (uma página por capítulo).
 function fillBooks(sel){
   const b = $('book'); b.textContent='';
   S.data.books.forEach((bk,i)=>{
@@ -120,6 +121,7 @@ function fillBooks(sel){
   b.value = Math.min(sel, S.data.books.length-1); openBook();
 }
 function paginate(x){
+  if(x.includes('\f')) return x.split('\f');
   const out=[]; let i=0;
   while(i < x.length){
     let end = Math.min(i+PAGE, x.length);
@@ -128,10 +130,19 @@ function paginate(x){
   }
   return out.length ? out : [''];
 }
-function openBook(){
-  const bk = S.data.books[+$('book').value]; if(!bk) return;
-  pages = paginate(bk.x); term=''; $('q').value=''; $('results').textContent='';
-  render(0);
+const pageCache = new Map();
+function pagesOf(i){
+  const bk = S.data.books[i];
+  if(!pageCache.has(bk)) pageCache.set(bk, paginate(bk.x));
+  return pageCache.get(bk);
+}
+function openBook(p=0){
+  const i = +$('book').value; if(!S.data.books[i]) return;
+  pages = pagesOf(i);
+  const chap = S.data.books[i].x.includes('\f');
+  const sel = $('pg'); sel.textContent='';
+  pages.forEach((_,k)=>{ const o=document.createElement('option'); o.value=k; o.textContent=(chap?'Cap. ':'p. ')+(k+1)+' / '+pages.length; sel.appendChild(o); });
+  render(p);
 }
 function render(n){
   pi = Math.max(0, Math.min(n, pages.length-1));
@@ -141,29 +152,65 @@ function render(n){
     h = h.replace(re, m=>`<mark>${m}</mark>`);
   }
   $('text').innerHTML = h;   // conteúdo já escapado
-  $('pg').textContent = `${pi+1} / ${pages.length}`;
+  $('pg').value = pi;
   const m = $('text').querySelector('mark');
   if(m) m.scrollIntoView({block:'center'}); else window.scrollTo(0,0);
 }
+// Busca em todos os livros do cofre.
 function search(){
   const q = $('q').value.trim(); const r = $('results'); r.textContent='';
   term = q.length >= 2 ? q : '';
   if(!term){ render(pi); return; }
   const ql = term.toLowerCase(); let n=0;
-  for(let p=0; p<pages.length && n<60; p++){
-    const low = pages[p].toLowerCase(); let i = low.indexOf(ql);
-    while(i !== -1 && n < 60){
-      const d=document.createElement('div');
-      d.textContent = `p.${p+1}: …${pages[p].slice(Math.max(0,i-40), i+ql.length+40).replace(/\s+/g,' ')}…`;
-      d.addEventListener('click', ()=>render(p));
-      r.appendChild(d); n++; i = low.indexOf(ql, i+ql.length);
+  for(let b=0; b<S.data.books.length && n<80; b++){
+    const bk = S.data.books[b], ps = pagesOf(b), chap = bk.x.includes('\f');
+    for(let p=0; p<ps.length && n<80; p++){
+      const low = ps[p].toLowerCase(); let i = low.indexOf(ql);
+      while(i !== -1 && n < 80){
+        const d=document.createElement('div');
+        d.textContent = `${bk.t} ${chap?p+1:'p.'+(p+1)}: …${ps[p].slice(Math.max(0,i-40), i+ql.length+40).replace(/\s+/g,' ')}…`;
+        d.addEventListener('click', ()=>{ $('book').value=b; openBook(p); });
+        r.appendChild(d); n++; i = low.indexOf(ql, i+ql.length);
+      }
     }
   }
   if(!n) r.textContent = 'Nada encontrado.';
+  else if(n>=80) r.appendChild(Object.assign(document.createElement('div'),{textContent:'(mostrando os 80 primeiros)'}));
+}
+
+/* ---------- Bíblias completas no formato VPL do eBible.org ("GEN 1:1 texto") ---------- */
+const BOOKS = {GEN:'Gênesis',EXO:'Êxodo',LEV:'Levítico',NUM:'Números',DEU:'Deuteronômio',JOS:'Josué',JDG:'Juízes',RUT:'Rute',
+'1SA':'1 Samuel','2SA':'2 Samuel','1KI':'1 Reis','2KI':'2 Reis','1CH':'1 Crônicas','2CH':'2 Crônicas',EZR:'Esdras',NEH:'Neemias',
+EST:'Ester',JOB:'Jó',PSA:'Salmos',PRO:'Provérbios',ECC:'Eclesiastes',SNG:'Cânticos',ISA:'Isaías',JER:'Jeremias',LAM:'Lamentações',
+EZK:'Ezequiel',DAN:'Daniel',HOS:'Oseias',JOL:'Joel',AMO:'Amós',OBA:'Obadias',JON:'Jonas',MIC:'Miqueias',NAM:'Naum',HAB:'Habacuque',
+ZEP:'Sofonias',HAG:'Ageu',ZEC:'Zacarias',MAL:'Malaquias',MAT:'Mateus',MRK:'Marcos',LUK:'Lucas',JHN:'João',ACT:'Atos',ROM:'Romanos',
+'1CO':'1 Coríntios','2CO':'2 Coríntios',GAL:'Gálatas',EPH:'Efésios',PHP:'Filipenses',COL:'Colossenses','1TH':'1 Tessalonicenses',
+'2TH':'2 Tessalonicenses','1TI':'1 Timóteo','2TI':'2 Timóteo',TIT:'Tito',PHM:'Filemom',HEB:'Hebreus',JAS:'Tiago','1PE':'1 Pedro',
+'2PE':'2 Pedro','1JN':'1 João','2JN':'2 João','3JN':'3 João',JUD:'Judas',REV:'Apocalipse'};
+const VPL = /^([1-4A-Z]{3}) (\d+):(\d+)\s?(.*)$/;
+function isVPL(txt){
+  const ls = txt.replace(/^﻿/,'').split(/\r?\n/).filter(l=>l.trim()).slice(0,20);
+  return ls.length >= 5 && ls.filter(l=>VPL.test(l)).length >= ls.length*0.8;
+}
+function parseVPL(txt, lang, prefix){
+  const order=[], map=new Map();
+  for(const line of txt.replace(/^﻿/,'').split(/\r?\n/)){
+    const m = VPL.exec(line.trim()); if(!m) continue;
+    const [,code,c,v,t] = m;
+    if(!map.has(code)){ map.set(code, new Map()); order.push(code); }
+    const ch = map.get(code); if(!ch.has(c)) ch.set(c, []);
+    ch.get(c).push(`${v} ${t}`);
+  }
+  return order.map(code=>{
+    const name = BOOKS[code] || code;
+    const chs = [...map.get(code)].map(([c,vs])=>`${name} ${c}\n\n${vs.join('\n')}`);
+    return {t:(prefix?prefix+' · ':'')+name, l:lang, x:chs.join('\f')};
+  });
 }
 
 /* ---------- ações do leitor ---------- */
-$('book').addEventListener('change', openBook);
+$('book').addEventListener('change', ()=>openBook(0));
+$('pg').addEventListener('change', ()=>render(+$('pg').value));
 $('prev').addEventListener('click', ()=>render(pi-1));
 $('next').addEventListener('click', ()=>render(pi+1));
 $('q').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); search(); $('q').blur(); }});
@@ -175,6 +222,12 @@ $('doImport').addEventListener('click', async ()=>{
   if(!fs.length) return say('Escolha arquivos primeiro.');
   const lang = $('impLang').value.trim(), title = $('impTitle').value.trim();
   const texts = await Promise.all(fs.map(f=>f.text()));
+  const first = S.data.books.length;
+  const vpl = texts.map(isVPL);
+  texts.forEach((t,i)=>{ if(vpl[i]) S.data.books.push(...parseVPL(t, lang, title)); });
+  const rest = fs.filter((_,i)=>!vpl[i]), restT = texts.filter((_,i)=>!vpl[i]);
+  if(!rest.length){ await saveVault(); $('files').value=''; fillBooks(first); return say('Bíblia importada e cifrada.'); }
+  fs.length = 0; fs.push(...rest); texts.length = 0; texts.push(...restT);
   if($('merge').checked){
     S.data.books.push({t: title || fs[0].name.replace(/\.txt$/i,''), l:lang,
       x: texts.map((t,i)=>`— ${fs[i].name.replace(/\.txt$/i,'')} —\n${t.trim()}\n`).join('\n')});
